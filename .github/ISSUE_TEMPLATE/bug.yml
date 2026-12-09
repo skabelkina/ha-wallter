@@ -1,0 +1,23 @@
+name: Bug report
+description: Report a bug in the Wallter Home Assistant integration
+labels: ["bug"]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Wallter controller profile / firmware
+      description: e.g. Light Controller or Water Controller, and firmware version (if known)
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue and steps to reproduce.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics download
+      description: Attach or paste the JSON from Settings -> Devices & Services -> Wallter -> Download diagnostics.

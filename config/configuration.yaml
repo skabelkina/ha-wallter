@@ -1,0 +1,7 @@
+# Example configuration.yaml for local Wallter integration development
+default_config:
+
+logger:
+  default: info
+  logs:
+    custom_components.wallter: debug

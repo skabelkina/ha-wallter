@@ -1,0 +1,104 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "fault_active": {
+        "default": "mdi:alert-circle-outline",
+        "state": {
+          "on": "mdi:alert-circle"
+        }
+      },
+      "input": {
+        "default": "mdi:electric-switch",
+        "state": {
+          "on": "mdi:electric-switch-closed"
+        }
+      }
+    },
+    "button": {
+      "exercise_valves_now": {
+        "default": "mdi:valve"
+      },
+      "leak_alarm_ack": {
+        "default": "mdi:bell-check"
+      }
+    },
+    "datetime": {
+      "next_valve_exercise": {
+        "default": "mdi:calendar-clock"
+      }
+    },
+    "event": {
+      "button": {
+        "default": "mdi:gesture-tap-button"
+      }
+    },
+    "number": {
+      "cfg_leak_debounce": {
+        "default": "mdi:timer-cog"
+      },
+      "cfg_long_press_duration": {
+        "default": "mdi:gesture-tap-hold"
+      },
+      "cfg_override_duration_sec": {
+        "default": "mdi:timer-sand"
+      },
+      "sensor_disconnect_threshold": {
+        "default": "mdi:tune-vertical"
+      },
+      "sensor_leak_threshold": {
+        "default": "mdi:tune-vertical"
+      }
+    },
+    "select": {
+      "exercise_interval": {
+        "default": "mdi:calendar-sync"
+      }
+    },
+    "sensor": {
+      "boot_count": {
+        "default": "mdi:restart"
+      },
+      "hours_since_exercise": {
+        "default": "mdi:clock-outline"
+      },
+      "leak_sensor_state": {
+        "default": "mdi:water-check",
+        "state": {
+          "disconnected": "mdi:connection",
+          "dry": "mdi:water-check",
+          "latched": "mdi:water-alert-outline",
+          "wet": "mdi:water-alert"
+        }
+      },
+      "leak_sensor_voltage": {
+        "default": "mdi:sine-wave"
+      },
+      "override_remaining_sec": {
+        "default": "mdi:timer-sand"
+      },
+      "uptime_minutes": {
+        "default": "mdi:timer-outline"
+      },
+      "valve_exercise_count": {
+        "default": "mdi:counter"
+      },
+      "water_status": {
+        "default": "mdi:shield-check",
+        "state": {
+          "armed": "mdi:shield-check",
+          "exercising": "mdi:valve",
+          "leak_alarm": "mdi:water-alert",
+          "override": "mdi:shield-off"
+        }
+      }
+    },
+    "switch": {
+      "override_mode": {
+        "default": "mdi:shield-check",
+        "state": {
+          "on": "mdi:shield-off"
+        }
+      }
+    }
+  }
+}

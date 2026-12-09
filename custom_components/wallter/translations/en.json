@@ -1,0 +1,271 @@
+{
+  "config": {
+    "flow_title": "{name} ({host})",
+    "step": {
+      "user": {
+        "title": "Connect to Wallter",
+        "description": "Enter the IP address or hostname of the controller.",
+        "data": {
+          "host": "Host"
+        }
+      },
+      "channels": {
+        "title": "Channel types",
+        "description": "Choose the device type for each channel. You can change this later in options.",
+        "data": {
+          "ch01": "Channel 1",
+          "ch02": "Channel 2",
+          "ch03": "Channel 3",
+          "ch04": "Channel 4",
+          "ch05": "Channel 5",
+          "ch06": "Channel 6",
+          "ch07": "Channel 7",
+          "ch08": "Channel 8",
+          "ch09": "Channel 9",
+          "ch10": "Channel 10",
+          "ch11": "Channel 11",
+          "ch12": "Channel 12",
+          "ch13": "Channel 13",
+          "ch14": "Channel 14",
+          "ch15": "Channel 15",
+          "ch16": "Channel 16",
+          "ch17": "Channel 17",
+          "ch18": "Channel 18",
+          "ch19": "Channel 19",
+          "ch20": "Channel 20",
+          "ch21": "Channel 21",
+          "ch22": "Channel 22",
+          "ch23": "Channel 23",
+          "ch24": "Channel 24"
+        }
+      },
+      "discovery_confirm": {
+        "title": "Discovered Wallter controller",
+        "description": "Do you want to set up **{name}** (`{host}`)?"
+      },
+      "reconfigure": {
+        "title": "Reconfigure Wallter",
+        "description": "Enter the new IP address or hostname of the controller.",
+        "data": {
+          "host": "Host"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect. Check the address and make sure the controller is reachable.",
+      "invalid_device": "Invalid response from the controller.",
+      "invalid_host": "Enter a valid IP address or hostname.",
+      "not_wallter_device": "Device at this address is not a Wallter controller.",
+      "unknown": "Unexpected error.",
+      "unsupported_profile": "This controller model is not supported (profile {profile_id}).",
+      "unsupported_protocol": "Unsupported controller firmware (protocol v{version})."
+    },
+    "abort": {
+      "already_configured": "Device is already configured.",
+      "cannot_connect": "Failed to connect to the controller.",
+      "invalid_device": "Invalid response from the controller.",
+      "not_wallter_device": "Device at this address is not a Wallter controller.",
+      "reconfigure_successful": "Connection settings updated.",
+      "unique_id_mismatch": "A different controller was found at this address.",
+      "unknown": "Unexpected error.",
+      "unsupported_profile": "This controller model is not supported.",
+      "unsupported_protocol": "Unsupported controller firmware."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Channel types",
+        "description": "Choose the device type for each channel.",
+        "data": {
+          "ch01": "Channel 1",
+          "ch02": "Channel 2",
+          "ch03": "Channel 3",
+          "ch04": "Channel 4",
+          "ch05": "Channel 5",
+          "ch06": "Channel 6",
+          "ch07": "Channel 7",
+          "ch08": "Channel 8",
+          "ch09": "Channel 9",
+          "ch10": "Channel 10",
+          "ch11": "Channel 11",
+          "ch12": "Channel 12",
+          "ch13": "Channel 13",
+          "ch14": "Channel 14",
+          "ch15": "Channel 15",
+          "ch16": "Channel 16",
+          "ch17": "Channel 17",
+          "ch18": "Channel 18",
+          "ch19": "Channel 19",
+          "ch20": "Channel 20",
+          "ch21": "Channel 21",
+          "ch22": "Channel 22",
+          "ch23": "Channel 23",
+          "ch24": "Channel 24"
+        }
+      }
+    },
+    "abort": {
+      "no_options": "This device has no configurable options.",
+      "not_loaded": "Controller is not available. Try again once it reconnects."
+    }
+  },
+  "selector": {
+    "channel_type": {
+      "options": {
+        "fan": "Fan",
+        "light": "Light",
+        "outlet": "Outlet",
+        "switch": "Switch"
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "alarm_active": {
+        "name": "Leak"
+      },
+      "fault_active": {
+        "name": "Sensor fault"
+      },
+      "input": {
+        "name": "Input {channel}"
+      }
+    },
+    "button": {
+      "exercise_valves_now": {
+        "name": "Exercise valves"
+      },
+      "leak_alarm_ack": {
+        "name": "Reset alarm"
+      }
+    },
+    "datetime": {
+      "next_valve_exercise": {
+        "name": "Next exercise"
+      }
+    },
+    "event": {
+      "button": {
+        "name": "Button {channel}"
+      }
+    },
+    "fan": {
+      "channel": {
+        "name": "Channel {channel}"
+      }
+    },
+    "light": {
+      "channel": {
+        "name": "Channel {channel}"
+      }
+    },
+    "number": {
+      "cfg_leak_debounce": {
+        "name": "Leak delay"
+      },
+      "cfg_long_press_duration": {
+        "name": "Long press duration"
+      },
+      "cfg_override_duration_sec": {
+        "name": "Protection disable duration"
+      },
+      "sensor_disconnect_threshold": {
+        "name": "Sensor {sensor} disconnect threshold"
+      },
+      "sensor_leak_threshold": {
+        "name": "Sensor {sensor} leak threshold"
+      }
+    },
+    "select": {
+      "exercise_interval": {
+        "name": "Valve exercise",
+        "state": {
+          "biweekly": "Bi-weekly",
+          "off": "Off",
+          "weekly": "Weekly"
+        }
+      }
+    },
+    "sensor": {
+      "boot_count": {
+        "name": "Reboots"
+      },
+      "hours_since_exercise": {
+        "name": "Since last exercise"
+      },
+      "leak_sensor_state": {
+        "name": "Sensor {sensor}",
+        "state": {
+          "disconnected": "Disconnected",
+          "dry": "Dry",
+          "latched": "Triggered",
+          "wet": "Wet"
+        }
+      },
+      "leak_sensor_voltage": {
+        "name": "Sensor {sensor} voltage"
+      },
+      "override_remaining_sec": {
+        "name": "Protection resumes in"
+      },
+      "uptime_minutes": {
+        "name": "Uptime"
+      },
+      "valve_exercise_count": {
+        "name": "Exercise count"
+      },
+      "water_status": {
+        "name": "Status",
+        "state": {
+          "armed": "Armed",
+          "exercising": "Exercising valves",
+          "leak_alarm": "Leak",
+          "override": "Protection disabled"
+        }
+      }
+    },
+    "switch": {
+      "channel": {
+        "name": "Channel {channel}"
+      },
+      "override_mode": {
+        "name": "Disable protection"
+      }
+    },
+    "valve": {
+      "valve": {
+        "name": "Valve {valve}"
+      }
+    }
+  },
+  "exceptions": {
+    "connection_conflict": {
+      "message": "Another integration is already using this address with incompatible connection settings."
+    },
+    "exercise_disabled": {
+      "message": "Valve exercise is off. Select Weekly or Bi-weekly first."
+    },
+    "exercise_time_out_of_range": {
+      "message": "Next exercise must be between 1 and {max_hours} hours from now."
+    },
+    "invalid_device": {
+      "message": "Controller returned invalid or unsupported data."
+    },
+    "invalid_exercise_interval": {
+      "message": "Invalid valve exercise option: {option}."
+    },
+    "invalid_voltage_threshold": {
+      "message": "Enter 0 V to disable or a value between {min_v} and {max_v} V."
+    },
+    "modbus_error": {
+      "message": "Failed to communicate with the controller."
+    },
+    "no_component_answered": {
+      "message": "Controller did not respond."
+    },
+    "write_failed": {
+      "message": "Failed to send command to the controller."
+    }
+  }
+}

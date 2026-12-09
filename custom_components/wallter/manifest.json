@@ -1,0 +1,23 @@
+{
+  "domain": "wallter",
+  "name": "Wallter",
+  "categories": ["plugs_switches", "water.meters_leak_detection"],
+  "codeowners": ["@skabelkina"],
+  "config_flow": true,
+  "dependencies": ["modbus"],
+  "dhcp": [
+    { "macaddress": "E0DCA0*" },
+    { "macaddress": "8CF319*" },
+    { "macaddress": "4CE705*" },
+    { "macaddress": "D00674*" },
+    { "macaddress": "10D657*" },
+    { "macaddress": "286336*" },
+    { "registered_devices": true }
+  ],
+  "documentation": "https://github.com/skabelkina/ha-wallter",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/skabelkina/ha-wallter/issues",
+  "loggers": ["custom_components.wallter", "modbus_connection", "tmodbus"],
+  "version": "0.1.0"
+}

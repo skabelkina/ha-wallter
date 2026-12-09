@@ -1,0 +1,11 @@
+name: Feature request
+description: Suggest a new feature or controller profile support
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Feature description
+      description: Describe what you would like added and why.
+    validations:
+      required: true
