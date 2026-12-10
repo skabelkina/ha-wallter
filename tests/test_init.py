@@ -15,7 +15,13 @@ from modbus_connection.mock import MockModbusUnit
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.wallter.const import CONF_PROFILE, DOMAIN
+from custom_components.wallter.const import (
+    CONF_PROFILE,
+    DOMAIN,
+    MODBUS_CONNECT_DELAY,
+    MODBUS_MESSAGE_SPACING,
+    MODBUS_TIMEOUT,
+)
 from custom_components.wallter.protocol import WallterProfile
 
 from .conftest import assert_no_deprecations, patch_modbus_unit
@@ -69,6 +75,41 @@ async def test_setup_and_unload_light(
 
     assert mock_light_config_entry.state is ConfigEntryState.NOT_LOADED
     assert_no_deprecations(caplog)
+
+
+async def test_setup_configures_unit_timeout_and_pacing(
+    hass: HomeAssistant,
+    mock_light_unit: MockModbusUnit,
+    mock_light_config_entry: MockConfigEntry,
+) -> None:
+    """Setup configures timeout, inter-frame pacing, and connect delay before first I/O."""
+    mock_light_config_entry.add_to_hass(hass)
+    unit_patch, _ = patch_modbus_unit(mock_light_unit)
+    with (
+        unit_patch,
+        patch.object(
+            mock_light_unit, "require_timeout", wraps=mock_light_unit.require_timeout
+        ) as req_timeout,
+        patch.object(
+            mock_light_unit,
+            "set_message_spacing",
+            wraps=mock_light_unit.set_message_spacing,
+        ) as set_spacing,
+        patch.object(
+            mock_light_unit,
+            "require_connect_delay",
+            wraps=mock_light_unit.require_connect_delay,
+        ) as req_delay,
+    ):
+        assert await hass.config_entries.async_setup(mock_light_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+        req_timeout.assert_called_once_with(MODBUS_TIMEOUT)
+        set_spacing.assert_called_once_with(MODBUS_MESSAGE_SPACING)
+        req_delay.assert_called_once_with(MODBUS_CONNECT_DELAY)
+
+        assert await hass.config_entries.async_unload(mock_light_config_entry.entry_id)
+        await hass.async_block_till_done()
 
 
 async def test_setup_and_unload_water(

@@ -110,7 +110,14 @@ class WallterRawInputBinarySensor(
     async def async_added_to_hass(self) -> None:
         """Enable on-demand FC02 polling when this entity is active."""
         await super().async_added_to_hass()
+        was_active = self.coordinator.raw_input_polling_active
         self.coordinator.register_raw_input_listener()
+        if (
+            not was_active
+            and self.coordinator.data is not None
+            and self.coordinator.data.physical_inputs_mask is None
+        ):
+            await self.coordinator.async_request_refresh()
 
     async def async_will_remove_from_hass(self) -> None:
         """Release on-demand FC02 polling hold when this entity is removed."""

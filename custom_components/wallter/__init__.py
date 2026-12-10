@@ -15,7 +15,16 @@ from homeassistant.helpers import config_validation as cv, entity_registry as er
 from modbus_connection import ModbusError
 
 from .config_flow import connection_params
-from .const import DOMAIN, UNIT_ID, channel_key, channel_platform, channel_type_for
+from .const import (
+    DOMAIN,
+    MODBUS_CONNECT_DELAY,
+    MODBUS_MESSAGE_SPACING,
+    MODBUS_TIMEOUT,
+    UNIT_ID,
+    channel_key,
+    channel_platform,
+    channel_type_for,
+)
 from .coordinator import (
     WallterConfigEntry,
     WallterLightFastCoordinator,
@@ -89,6 +98,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: WallterConfigEntry) -> N
             translation_domain=DOMAIN,
             translation_key="connection_conflict",
         ) from err
+
+    unit.require_timeout(MODBUS_TIMEOUT)
+    unit.set_message_spacing(MODBUS_MESSAGE_SPACING)
+    unit.require_connect_delay(MODBUS_CONNECT_DELAY)
 
     device = WallterDevice(unit)
     try:

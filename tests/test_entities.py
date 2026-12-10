@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 from homeassistant.components.button import DOMAIN as BUTTON_DOMAIN, SERVICE_PRESS
 from homeassistant.components.datetime import (
@@ -129,6 +130,23 @@ async def test_light_default_channels_and_long_press_number(
                 {ATTR_ENTITY_ID: "light.wallter_light_1042_channel_1"},
                 blocking=True,
             )
+        mock_modbus_unit.fail_requests(None)
+
+        # Modbus write timeout recycles the wedged socket before raising HomeAssistantError
+        mock_modbus_unit.fail_requests(ModbusTimeoutError("write timeout"))
+        with (
+            patch.object(
+                mock_modbus_unit, "disconnect", wraps=mock_modbus_unit.disconnect
+            ) as disconnect_spy,
+            pytest.raises(HomeAssistantError),
+        ):
+            await hass.services.async_call(
+                LIGHT_DOMAIN,
+                SERVICE_TURN_ON,
+                {ATTR_ENTITY_ID: "light.wallter_light_1042_channel_1"},
+                blocking=True,
+            )
+        disconnect_spy.assert_awaited_once()
         mock_modbus_unit.fail_requests(None)
 
         assert await hass.config_entries.async_unload(mock_light_config_entry.entry_id)
@@ -337,14 +355,13 @@ async def test_water_valves_override_and_buttons(
         await hass.async_block_till_done()
 
 
+@pytest.mark.freeze_time("2026-12-08T15:35:00+00:00", tick=True)
 async def test_water_exercise_select_and_datetime(
     hass: HomeAssistant,
     mock_modbus_unit: MockModbusUnit,
     mock_water_config_entry: MockConfigEntry,
-    freezer: pytest.FixtureRequest,
 ) -> None:
     """Verify off/weekly/biweekly select and stateless next_valve_exercise datetime."""
-    freezer.move_to("2026-12-08T15:35:00+00:00")
     seed_water_unit(
         mock_modbus_unit,
         exercise_interval_hr=336,

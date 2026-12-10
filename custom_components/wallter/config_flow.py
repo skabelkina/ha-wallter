@@ -32,6 +32,7 @@ from .const import (
     CONF_PROFILE,
     DOMAIN,
     LOGGER,
+    MODBUS_TIMEOUT,
     PORT,
     UNIT_ID,
     ChannelType,
@@ -354,6 +355,7 @@ class WallterConfigFlow(ConfigFlow, domain=DOMAIN):
             connection_params(data),
             UNIT_ID,
         ) as unit:
+            unit.require_timeout(MODBUS_TIMEOUT)
             device = WallterDevice(unit)
             await device.async_ensure_setup()
             return device.identity

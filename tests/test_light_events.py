@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+from unittest.mock import patch
+
 from homeassistant.components.event import ATTR_EVENT_TYPE, ButtonEventType
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from modbus_connection import ModbusConnectionError
+from homeassistant.helpers.update_coordinator import UpdateFailed
+from modbus_connection import ModbusConnectionError, ModbusTimeoutError
 from modbus_connection.mock import MockModbusUnit
+from modbus_connection.model import UpdateReport
+import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.wallter.const import LIGHT_FAST_MIN_QUIET_SECONDS
 from custom_components.wallter.protocol import LightCapabilities, LightHwVariant
 
 from .conftest import patch_modbus_unit, seed_light_unit, u32_words
@@ -229,9 +235,7 @@ async def test_raw_physical_inputs_disabled_by_default_and_polled_on_demand(
         fast = mock_light_config_entry.runtime_data.light_fast
         assert fast is not None
         assert fast.raw_input_polling_active
-        await fast.async_refresh()
-        await hass.async_block_till_done()
-
+        # Initial refresh on listener registration avoids a startup unknown state.
         state = hass.states.get(entity_id)
         assert state is not None
         assert state.state == STATE_ON
@@ -288,6 +292,251 @@ async def test_light_20q_channel_count_and_capability_gating(
             ButtonEventType.LONG_PRESS_START,
             ButtonEventType.LONG_PRESS_END,
         ]
+
+        assert await hass.config_entries.async_unload(mock_light_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+
+async def test_timeout_recycles_connection_and_recovers_transparently(
+    hass: HomeAssistant,
+    mock_modbus_unit: MockModbusUnit,
+    mock_light_config_entry: MockConfigEntry,
+) -> None:
+    """A transient ModbusTimeoutError disconnects the wedged socket and retries once without unavailable flap."""
+    seed_light_unit(mock_modbus_unit, short_press_counts={1: 3})
+    mock_light_config_entry.add_to_hass(hass)
+    unit_patch, _ = patch_modbus_unit(mock_modbus_unit)
+
+    with unit_patch:
+        assert await hass.config_entries.async_setup(mock_light_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+        fast = mock_light_config_entry.runtime_data.require_light_fast
+        device = mock_light_config_entry.runtime_data.device
+        real_poll = device.async_update_light_fast
+        calls = 0
+
+        async def _flaky_poll(*, include_physical_inputs: bool = False) -> UpdateReport:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise ModbusTimeoutError("half-open socket")
+            return await real_poll(include_physical_inputs=include_physical_inputs)
+
+        # Increment button 1 counter to confirm baselines survive transparent recovery.
+        hi, lo = u32_words(4)
+        mock_modbus_unit.holding[150] = hi
+        mock_modbus_unit.holding[151] = lo
+
+        with (
+            patch.object(device, "async_update_light_fast", side_effect=_flaky_poll),
+            patch.object(
+                mock_modbus_unit, "disconnect", wraps=mock_modbus_unit.disconnect
+            ) as disconnect_spy,
+        ):
+            await fast.async_refresh()
+            await hass.async_block_till_done()
+
+        assert calls == 2
+        disconnect_spy.assert_awaited_once()
+        assert fast.last_update_success is True
+        assert hass.states.get("light.wallter_light_1042_channel_1").state == STATE_OFF
+        assert fast.data.button_events == ((1, ButtonEventType.SINGLE_PRESS),)
+
+        assert await hass.config_entries.async_unload(mock_light_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+
+async def test_transient_connection_error_recovers_transparently(
+    hass: HomeAssistant,
+    mock_light_unit: MockModbusUnit,
+    mock_light_config_entry: MockConfigEntry,
+) -> None:
+    """A single ModbusConnectionError (e.g. idle FIN) retries once and avoids marking entities unavailable."""
+    mock_light_config_entry.add_to_hass(hass)
+    unit_patch, _ = patch_modbus_unit(mock_light_unit)
+
+    with unit_patch:
+        assert await hass.config_entries.async_setup(mock_light_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+        fast = mock_light_config_entry.runtime_data.require_light_fast
+        device = mock_light_config_entry.runtime_data.device
+        real_poll = device.async_update_light_fast
+        calls = 0
+
+        async def _flaky_poll(*, include_physical_inputs: bool = False) -> UpdateReport:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise ModbusConnectionError(
+                    "Connection lost before response was received."
+                )
+            return await real_poll(include_physical_inputs=include_physical_inputs)
+
+        with patch.object(device, "async_update_light_fast", side_effect=_flaky_poll):
+            await fast.async_refresh()
+            await hass.async_block_till_done()
+
+        assert calls == 2
+        assert fast.last_update_success is True
+        assert hass.states.get("light.wallter_light_1042_channel_1").state == STATE_OFF
+
+        assert await hass.config_entries.async_unload(mock_light_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+
+async def test_partial_timeout_recycles_connection_and_retries(
+    hass: HomeAssistant,
+    mock_light_unit: MockModbusUnit,
+    mock_light_config_entry: MockConfigEntry,
+) -> None:
+    """A partial component timeout recycles the socket and retries once for a clean snapshot."""
+    mock_light_config_entry.add_to_hass(hass)
+    unit_patch, _ = patch_modbus_unit(mock_light_unit)
+
+    with unit_patch:
+        assert await hass.config_entries.async_setup(mock_light_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+        fast = mock_light_config_entry.runtime_data.require_light_fast
+        device = mock_light_config_entry.runtime_data.device
+        real_poll = device.async_update_light_fast
+        calls = 0
+
+        async def _partial_timeout(
+            *, include_physical_inputs: bool = False
+        ) -> UpdateReport:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return UpdateReport(
+                    updated={"light_fast"},
+                    failed={
+                        "light_button_counters": ModbusTimeoutError("counter timeout")
+                    },
+                )
+            return await real_poll(include_physical_inputs=include_physical_inputs)
+
+        with (
+            patch.object(
+                device, "async_update_light_fast", side_effect=_partial_timeout
+            ),
+            patch.object(
+                mock_light_unit, "disconnect", wraps=mock_light_unit.disconnect
+            ) as disconnect_spy,
+        ):
+            await fast.async_refresh()
+            await hass.async_block_till_done()
+
+        assert calls == 2
+        disconnect_spy.assert_awaited_once()
+        assert fast.last_update_success is True
+        assert fast.data.failed == frozenset()
+
+        assert await hass.config_entries.async_unload(mock_light_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+
+async def test_persistent_timeout_exponential_backoff_and_no_double_retry(
+    hass: HomeAssistant,
+    mock_light_unit: MockModbusUnit,
+    mock_light_config_entry: MockConfigEntry,
+) -> None:
+    """Persistent timeouts mark unavailable, back off 1->2->4->8->10s, and skip retry once offline."""
+    mock_light_config_entry.add_to_hass(hass)
+    unit_patch, _ = patch_modbus_unit(mock_light_unit)
+
+    with unit_patch:
+        assert await hass.config_entries.async_setup(mock_light_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+        fast = mock_light_config_entry.runtime_data.require_light_fast
+        device = mock_light_config_entry.runtime_data.device
+        calls = 0
+
+        async def _always_timeout(
+            *, include_physical_inputs: bool = False
+        ) -> UpdateReport:
+            nonlocal calls
+            del include_physical_inputs
+            calls += 1
+            raise ModbusTimeoutError("wedged")
+
+        with (
+            patch.object(
+                device, "async_update_light_fast", side_effect=_always_timeout
+            ),
+            patch.object(
+                mock_light_unit, "disconnect", wraps=mock_light_unit.disconnect
+            ) as disconnect_spy,
+        ):
+            expected_backoffs = [1.0, 2.0, 4.0, 8.0, 10.0, 10.0]
+            expected_calls = [2, 3, 4, 5, 6, 7]
+            for backoff, total_calls in zip(
+                expected_backoffs, expected_calls, strict=True
+            ):
+                await fast.async_refresh()
+                await hass.async_block_till_done()
+                assert fast.last_update_success is False
+                assert isinstance(fast.last_exception, UpdateFailed)
+                assert fast.last_exception.retry_after == backoff
+                assert calls == total_calls
+                assert (
+                    hass.states.get("light.wallter_light_1042_channel_1").state
+                    == STATE_UNAVAILABLE
+                )
+
+            # Initial + 1 retry on first outage, then 1 per offline poll.
+            assert disconnect_spy.await_count == 7
+
+        # Recovery resets backoff back to 1.0 on a future failure.
+        await fast.async_refresh()
+        await hass.async_block_till_done()
+        assert fast.last_update_success is True
+        assert fast._consecutive_failures == 0
+
+        assert await hass.config_entries.async_unload(mock_light_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+
+async def test_fast_scheduler_uses_relative_call_later_with_min_quiet_and_backoff(
+    hass: HomeAssistant,
+    mock_light_unit: MockModbusUnit,
+    mock_light_config_entry: MockConfigEntry,
+) -> None:
+    """WallterLightFastCoordinator schedules via loop.call_later, honoring quiet floor and retry_after."""
+    mock_light_config_entry.add_to_hass(hass)
+    unit_patch, _ = patch_modbus_unit(mock_light_unit)
+
+    with unit_patch:
+        assert await hass.config_entries.async_setup(mock_light_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+        fast = mock_light_config_entry.runtime_data.require_light_fast
+        scheduled_delays: list[float] = []
+        real_call_later = hass.loop.call_later
+
+        def _capture_call_later(delay: float, callback, *args):  # type: ignore[no-untyped-def]
+            scheduled_delays.append(delay)
+            return real_call_later(delay, callback, *args)
+
+        with patch.object(hass.loop, "call_later", side_effect=_capture_call_later):
+            # Normal 130 ms poll -> 70 ms quiet rest to keep smooth 200 ms period.
+            fast._last_poll_duration = 0.13
+            fast._schedule_refresh()
+            assert scheduled_delays[-1] == pytest.approx(0.07)
+
+            # Slow 180 ms poll -> clamped to 50 ms minimum quiet rest (never 0 ms burst).
+            fast._last_poll_duration = 0.18
+            fast._schedule_refresh()
+            assert scheduled_delays[-1] == pytest.approx(LIGHT_FAST_MIN_QUIET_SECONDS)
+
+            # Backoff uses full retry_after delay regardless of last poll duration.
+            fast._retry_after = 4.0
+            fast._schedule_refresh()
+            assert scheduled_delays[-1] == pytest.approx(4.0)
+            assert fast._retry_after is None
 
         assert await hass.config_entries.async_unload(mock_light_config_entry.entry_id)
         await hass.async_block_till_done()

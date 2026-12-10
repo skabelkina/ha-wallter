@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable
+import contextlib
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity import EntityDescription
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from modbus_connection import ModbusError
+from modbus_connection import ModbusConnectionError, ModbusError, ModbusTimeoutError
 
 from .const import DOMAIN
 from .coordinator import WallterCoordinator, WallterLightFastCoordinator
@@ -85,6 +86,13 @@ class WallterEntity[CoordinatorT: WallterCoordinator[Any]](
         """Run a Modbus write, translating errors and refreshing coordinator state."""
         try:
             await action
+        except ModbusTimeoutError as err:
+            with contextlib.suppress(ModbusConnectionError):
+                await self.coordinator.device.modbus_unit.disconnect()
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="write_failed",
+            ) from err
         except (ModbusError, ValueError) as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
