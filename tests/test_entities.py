@@ -40,7 +40,7 @@ from homeassistant.const import (
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
@@ -54,7 +54,7 @@ from custom_components.wallter.config_flow import WallterConfigFlow
 from custom_components.wallter.const import ChannelType, channel_key
 from custom_components.wallter.protocol import WaterSystemStatus
 
-from .conftest import patch_modbus_unit, seed_light_unit, seed_water_unit
+from .conftest import patch_modbus_unit, seed_light_unit, seed_water_unit, u32_words
 
 
 async def test_light_default_channels_and_long_press_number(
@@ -636,6 +636,195 @@ async def test_water_multi_component_availability(
             hass.states.get("sensor.wallter_water_2007_exercise_count").state
             != STATE_UNAVAILABLE
         )
+
+        assert await hass.config_entries.async_unload(mock_water_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+
+async def test_water_next_exercise_no_hourly_phase_oscillation(
+    hass: HomeAssistant,
+    mock_modbus_unit: MockModbusUnit,
+    mock_water_config_entry: MockConfigEntry,
+) -> None:
+    """Out-of-phase wall clock (:00) and controller ticks (:26) must not oscillate state."""
+    current_time = datetime(2026, 12, 10, 0, 0, 14, tzinfo=UTC)
+    seed_water_unit(
+        mock_modbus_unit,
+        exercise_interval_hr=336,
+        hours_since_exercise=30,  # 306 h remaining -> 2026-12-22T18:00:00+00:00
+    )
+    mock_water_config_entry.add_to_hass(hass)
+    unit_patch, _ = patch_modbus_unit(mock_modbus_unit)
+    entity_id = "datetime.wallter_water_2007_next_exercise"
+
+    def _set_elapsed(hours: int) -> None:
+        hi, lo = u32_words(hours)
+        mock_modbus_unit.holding[86] = hi
+        mock_modbus_unit.holding[87] = lo
+
+    with (
+        unit_patch,
+        patch(
+            "custom_components.wallter.datetime.dt_util.utcnow",
+            side_effect=lambda: current_time,
+        ),
+    ):
+        assert await hass.config_entries.async_setup(mock_water_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+        slow = mock_water_config_entry.runtime_data.slow
+        initial_state = "2026-12-22T18:00:00+00:00"
+        assert hass.states.get(entity_id).state == initial_state
+
+        changes: list[str] = []
+
+        def _on_state_changed(event: Event) -> None:
+            if event.data["entity_id"] == entity_id:
+                new_state = event.data["new_state"]
+                if new_state is not None:
+                    changes.append(new_state.state)
+
+        unsub = hass.bus.async_listen("state_changed", _on_state_changed)
+        try:
+            # Simulate 4 hours of alternating controller ticks (:26) and wall-clock hours (:00).
+            elapsed = 30
+            for hour in range(4):
+                current_time = datetime(2026, 12, 10, hour, 26, 14, tzinfo=UTC)
+                elapsed += 1
+                _set_elapsed(elapsed)
+                await slow.async_refresh()
+                await hass.async_block_till_done()
+
+                current_time = datetime(2026, 12, 10, hour + 1, 0, 14, tzinfo=UTC)
+                await slow.async_refresh()
+                await hass.async_block_till_done()
+
+            assert changes == []
+            assert hass.states.get(entity_id).state == initial_state
+
+            # Transient partial failure makes entity unavailable; recovery preserves cached hour.
+            slow.async_set_updated_data(
+                UpdateReport(
+                    updated={"diagnostics"},
+                    failed={"water_settings": ModbusTimeoutError("timeout")},
+                )
+            )
+            await hass.async_block_till_done()
+            assert hass.states.get(entity_id).state == STATE_UNAVAILABLE
+
+            current_time = datetime(2026, 12, 10, 4, 26, 14, tzinfo=UTC)
+            elapsed += 1
+            _set_elapsed(elapsed)
+            await slow.async_refresh()
+            await hass.async_block_till_done()
+            assert hass.states.get(entity_id).state == initial_state
+
+            # Autonomous exercise completes (elapsed resets to 0) -> updates immediately.
+            current_time = datetime(2026, 12, 10, 4, 30, 0, tzinfo=UTC)
+            _set_elapsed(0)
+            await slow.async_refresh()
+            await hass.async_block_till_done()
+            assert hass.states.get(entity_id).state == "2026-12-24T04:00:00+00:00"
+
+            # External Modbus jump > 1 h -> updates immediately.
+            _set_elapsed(5)
+            await slow.async_refresh()
+            await hass.async_block_till_done()
+            assert hass.states.get(entity_id).state == "2026-12-23T23:00:00+00:00"
+
+            # External Modbus backward decrement by 1 h -> updates immediately.
+            _set_elapsed(4)
+            await slow.async_refresh()
+            await hass.async_block_till_done()
+            assert hass.states.get(entity_id).state == "2026-12-24T00:00:00+00:00"
+        finally:
+            unsub()
+
+        assert await hass.config_entries.async_unload(mock_water_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+
+async def test_water_next_exercise_set_value_respects_hour_and_write_failure(
+    hass: HomeAssistant,
+    mock_modbus_unit: MockModbusUnit,
+    mock_water_config_entry: MockConfigEntry,
+) -> None:
+    """Explicit ±1 h edits past :30 hold the chosen hour; failed writes keep cached state."""
+    current_time = datetime(2026, 12, 8, 15, 35, 0, tzinfo=UTC)
+    seed_water_unit(
+        mock_modbus_unit,
+        exercise_interval_hr=168,
+        hours_since_exercise=158,  # 10 h remaining -> 2026-12-09T01:00:00+00:00
+    )
+    mock_water_config_entry.add_to_hass(hass)
+    unit_patch, _ = patch_modbus_unit(mock_modbus_unit)
+    entity_id = "datetime.wallter_water_2007_next_exercise"
+
+    with (
+        unit_patch,
+        patch(
+            "custom_components.wallter.datetime.dt_util.utcnow",
+            side_effect=lambda: current_time,
+        ),
+    ):
+        assert await hass.config_entries.async_setup(mock_water_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+        slow = mock_water_config_entry.runtime_data.slow
+        assert hass.states.get(entity_id).state == "2026-12-09T01:00:00+00:00"
+
+        # +1 h edit during second half of hour must display 02:00 (not snap back to 01:00).
+        await hass.services.async_call(
+            DATETIME_DOMAIN,
+            DATETIME_SET_VALUE,
+            {
+                ATTR_ENTITY_ID: entity_id,
+                ATTR_DATETIME: datetime(2026, 12, 9, 2, 0, tzinfo=UTC),
+            },
+            blocking=True,
+        )
+        assert hass.states.get(entity_id).state == "2026-12-09T02:00:00+00:00"
+
+        # Remains pinned at 02:00 across the next wall-clock hour and controller tick.
+        current_time = datetime(2026, 12, 8, 16, 0, 14, tzinfo=UTC)
+        await slow.async_refresh()
+        await hass.async_block_till_done()
+        assert hass.states.get(entity_id).state == "2026-12-09T02:00:00+00:00"
+
+        current_time = datetime(2026, 12, 8, 16, 35, 14, tzinfo=UTC)
+        hi, lo = u32_words(159)
+        mock_modbus_unit.holding[86] = hi
+        mock_modbus_unit.holding[87] = lo
+        await slow.async_refresh()
+        await hass.async_block_till_done()
+        assert hass.states.get(entity_id).state == "2026-12-09T02:00:00+00:00"
+
+        # -1 h edit updates immediately to 01:00.
+        await hass.services.async_call(
+            DATETIME_DOMAIN,
+            DATETIME_SET_VALUE,
+            {
+                ATTR_ENTITY_ID: entity_id,
+                ATTR_DATETIME: datetime(2026, 12, 9, 1, 0, tzinfo=UTC),
+            },
+            blocking=True,
+        )
+        assert hass.states.get(entity_id).state == "2026-12-09T01:00:00+00:00"
+
+        # Failed write leaves cached value untouched.
+        mock_modbus_unit.fail_requests(ModbusConnectionError("write failed"))
+        with pytest.raises(HomeAssistantError):
+            await hass.services.async_call(
+                DATETIME_DOMAIN,
+                DATETIME_SET_VALUE,
+                {
+                    ATTR_ENTITY_ID: entity_id,
+                    ATTR_DATETIME: datetime(2026, 12, 9, 5, 0, tzinfo=UTC),
+                },
+                blocking=True,
+            )
+        mock_modbus_unit.fail_requests(None)
+        assert hass.states.get(entity_id).state == "2026-12-09T01:00:00+00:00"
 
         assert await hass.config_entries.async_unload(mock_water_config_entry.entry_id)
         await hass.async_block_till_done()
